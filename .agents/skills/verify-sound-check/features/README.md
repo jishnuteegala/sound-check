@@ -4,6 +4,7 @@ This directory is the maintained source for verifying Sound Check's user-facing 
 
 ## Baseline preconditions
 
+- Dependencies were aligned with the lockfile this run (`pnpm install --frozen-lockfile`); otherwise evidence can describe stale `node_modules` rather than the committed dependency graph.
 - Dev server launched by this verification run at `http://localhost:5173` (`pnpm dev --port 5173`, backgrounded).
 - Doctor passed: `/?fake=pass` serves the app `<title>` and `/src/main.tsx` returns 200.
 - The `?fake=pass|check|deny` query parameter replaces the real audio engine - it exists only in dev builds (`import.meta.env.DEV`), so never drive `pnpm preview` or the deployed site for flow checks.
