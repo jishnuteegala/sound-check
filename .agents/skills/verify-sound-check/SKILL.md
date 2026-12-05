@@ -12,10 +12,14 @@ Sound Check is a single-page React 19 + Vite app. Its real surface is the browse
 From the repo root:
 
 ```sh
+pnpm install --frozen-lockfile
 pnpm dev --port 5173
 ```
 
-Run it backgrounded (a persistent shell, `timeout: 0`, or `nohup`). Ready when `curl -s -o /dev/null -w "%{http_code}" http://localhost:5173/` returns `200`; Vite also prints `Local: http://localhost:5173/` on stdout. Record the shell/PID you started - teardown kills that process only, never a node process by name.
+Run the install first even when `node_modules` exists: a stale install can make the pass verify older dependency versions than the lockfile.
+Run the server backgrounded (a persistent shell, `timeout: 0`, or `nohup`).
+Ready when `curl -s -o /dev/null -w "%{http_code}" http://localhost:5173/` returns `200`; Vite also prints `Local: http://localhost:5173/` on stdout.
+Record the shell/PID you started - teardown kills that process only, never a node process by name.
 
 ## Doctor
 
