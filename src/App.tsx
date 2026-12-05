@@ -75,6 +75,7 @@ export function App() {
       setSelectedDevice(inputs[0]?.deviceId ?? "");
       move("granted");
     } catch (caught) {
+      await engine.reset();
       const message =
         caught instanceof Error ? caught.message : "Microphone permission was not granted.";
       const event = permissionEvent(caught);
@@ -106,6 +107,7 @@ export function App() {
       setVerdict(deriveVerdict(results));
       move("complete");
     } catch (caught) {
+      await engine.reset();
       setError(caught instanceof Error ? caught.message : "The microphone check could not finish.");
       setFlow({ screen: "devices", phase: "quiet" });
     }
