@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -19,7 +19,6 @@ jobs:
     with:
       os: '["ubuntu-latest", "macos-latest", "windows-latest"]'
       post-check: |
-        pnpm run build
         pnpm run check:privacy
         test -f dist/index.html
         test -f dist/llms.txt

@@ -18,19 +18,19 @@
     "check": "pnpm run lint && pnpm run format && pnpm run typecheck && pnpm run test && pnpm run check:llms"
   },
   "dependencies": {
-    "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
   },
   "devDependencies": {
     "@types/node": "26.1.2",
-    "@types/react": "19.2.18",
-    "@types/react-dom": "19.2.4",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.2",
-    "oxfmt": "0.61.0",
+    "oxfmt": "0.67.0",
     "oxlint": "1.76.0",
     "typescript": "7.0.2",
-    "vite": "8.2.0",
-    "vitest": "4.1.10"
+    "vite": "8.3.6",
+    "vitest": "4.1.12"
   },
   "engines": {
     "node": ">=22"
