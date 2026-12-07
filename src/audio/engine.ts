@@ -1,15 +1,15 @@
-import { measureSamples } from "../core/measure";
-import type { AppliedProcessing, CaptureMeasurements, PhaseMeasurement } from "../core/model";
+import { createAccumulator, measureSamples } from "../core/measure";
+import type {
+  AppliedProcessing,
+  CaptureMeasurements,
+  LiveMeasurement,
+  Measurement,
+} from "../core/model";
 import { captureDurations } from "../core/thresholds";
 
 export interface AudioDevice {
   deviceId: string;
   label: string;
-}
-
-export interface LiveLevel {
-  rms: number;
-  clipping: boolean;
 }
 
 interface AudioPlatform {
@@ -18,9 +18,8 @@ interface AudioPlatform {
   createContext(): AudioContext;
 }
 
-interface PhaseSampler {
-  sample(durationMs: number): Promise<Float32Array>;
-  subscribe(listener: (level: LiveLevel) => void): () => void;
+export interface PhaseSampler {
+  sample(durationMs: number, onLive?: (live: LiveMeasurement) => void): Promise<Measurement>;
   close(): void;
 }
 
@@ -33,15 +32,15 @@ export interface AudioEngine {
 }
 
 export interface CaptureCallbacks {
-  onLiveLevel?: (level: LiveLevel) => void;
+  onLive?: (live: LiveMeasurement) => void;
   onPhase?: (phase: "quiet" | "speak") => void;
 }
 
-export function createAudioEngine(): AudioEngine {
-  const platform: AudioPlatform = browserPlatform();
+export function createAudioEngine(platform: AudioPlatform = browserPlatform()): AudioEngine {
   let stream: MediaStream | undefined;
   let context: AudioContext | undefined;
   let sampler: PhaseSampler | undefined;
+  let generation = 0;
   let processing: AppliedProcessing = {
     autoGainControl: false,
     noiseSuppression: false,
@@ -49,8 +48,10 @@ export function createAudioEngine(): AudioEngine {
   };
 
   async function requestPermission(deviceId?: string): Promise<void> {
-    await teardown();
-    stream = await platform.getUserMedia({
+    const attempt = ++generation;
+    await releaseResources();
+    if (attempt !== generation) throw new Error("The microphone check was interrupted.");
+    const nextStream = await platform.getUserMedia({
       audio: {
         deviceId: deviceId ? { exact: deviceId } : undefined,
         autoGainControl: false,
@@ -58,8 +59,16 @@ export function createAudioEngine(): AudioEngine {
         echoCancellation: false,
       },
     });
-    const track = stream.getAudioTracks()[0];
-    if (!track) throw new Error("No audio track was provided.");
+    if (attempt !== generation) {
+      nextStream.getTracks().forEach((track) => track.stop());
+      throw new Error("The microphone check was interrupted.");
+    }
+    const track = nextStream.getAudioTracks()[0];
+    if (!track) {
+      nextStream.getTracks().forEach((extra) => extra.stop());
+      throw new Error("No audio track was provided.");
+    }
+    stream = nextStream;
     const settings = track.getSettings();
     processing = {
       autoGainControl: settings.autoGainControl === true,
@@ -79,19 +88,13 @@ export function createAudioEngine(): AudioEngine {
         .map(({ deviceId, label }) => ({ deviceId, label }));
     },
     async capture(callbacks): Promise<CaptureMeasurements> {
-      if (!sampler) throw new Error("Microphone permission is required before capture.");
-      const unsubscribe = callbacks?.onLiveLevel
-        ? sampler.subscribe(callbacks.onLiveLevel)
-        : undefined;
-      try {
-        callbacks?.onPhase?.("quiet");
-        const quiet = measureSamples(await sampler.sample(captureDurations.quietMs));
-        callbacks?.onPhase?.("speak");
-        const speak = measureSamples(await sampler.sample(captureDurations.speakMs));
-        return { quiet, speak, processing };
-      } finally {
-        unsubscribe?.();
-      }
+      const active = sampler;
+      if (!active) throw new Error("Microphone permission is required before capture.");
+      callbacks?.onPhase?.("quiet");
+      const quiet = await active.sample(captureDurations.quietMs, callbacks?.onLive);
+      callbacks?.onPhase?.("speak");
+      const speak = await active.sample(captureDurations.speakMs, callbacks?.onLive);
+      return { quiet, speak, processing };
     },
     recordPlayback(): Promise<Blob> {
       if (!stream || typeof MediaRecorder === "undefined") {
@@ -115,69 +118,73 @@ export function createAudioEngine(): AudioEngine {
       });
     },
     async reset(): Promise<void> {
-      await teardown();
+      generation += 1;
+      await releaseResources();
     },
   };
 
-  async function teardown(): Promise<void> {
+  async function releaseResources(): Promise<void> {
     sampler?.close();
     sampler = undefined;
     stream?.getTracks().forEach((track) => track.stop());
     stream = undefined;
-    if (context) await context.close();
+    const activeContext = context;
     context = undefined;
+    if (activeContext) await activeContext.close();
   }
 }
 
-function createAnalyserSampler(context: AudioContext, stream: MediaStream): PhaseSampler {
+// Each animation frame reads one analyser window; the phase measurement and the live updates
+// come from the same frames, so the live view and the verdict agree on what was heard.
+export function createAnalyserSampler(context: AudioContext, stream: MediaStream): PhaseSampler {
   const source = context.createMediaStreamSource(stream);
   const analyser = context.createAnalyser();
   analyser.fftSize = 2048;
   source.connect(analyser);
-  let sampleFrame: number | undefined;
-  let subscriptionFrame: number | undefined;
+  let closed = false;
+  let pending: { frame?: number; reject: (error: Error) => void } | undefined;
 
   return {
-    sample(durationMs): Promise<Float32Array> {
-      return new Promise((resolve) => {
-        const chunks: Float32Array[] = [];
-        const startedAt = performance.now();
+    sample(durationMs, onLive): Promise<Measurement> {
+      return new Promise((resolve, reject) => {
+        if (closed) {
+          reject(new Error("The microphone check was interrupted."));
+          return;
+        }
+        if (pending) {
+          reject(new Error("A microphone sample is already in progress."));
+          return;
+        }
+        const phase = createAccumulator();
         const buffer = new Float32Array(analyser.fftSize);
+        const startedAt = performance.now();
+        pending = { reject };
         const collect = () => {
+          if (closed) return;
+          if (pending) pending.frame = undefined;
           analyser.getFloatTimeDomainData(buffer);
-          chunks.push(buffer.slice());
+          phase.add(buffer);
+          onLive?.({ frame: measureSamples(buffer), phase: phase.measurement() });
+          if (closed) return;
           if (performance.now() - startedAt < durationMs) {
-            sampleFrame = window.requestAnimationFrame(collect);
+            pending = { frame: window.requestAnimationFrame(collect), reject };
           } else {
-            const samples = new Float32Array(chunks.length * analyser.fftSize);
-            chunks.forEach((chunk, index) => samples.set(chunk, index * analyser.fftSize));
-            sampleFrame = undefined;
-            resolve(samples);
+            pending = undefined;
+            resolve(phase.measurement());
           }
         };
         collect();
       });
     },
-    subscribe(listener): () => void {
-      const buffer = new Float32Array(analyser.fftSize);
-      const update = () => {
-        analyser.getFloatTimeDomainData(buffer);
-        const measurement: PhaseMeasurement = measureSamples(buffer);
-        listener({
-          rms: measurement.rms,
-          clipping: measurement.clipCount > 0,
-        });
-        subscriptionFrame = window.requestAnimationFrame(update);
-      };
-      update();
-      return () => {
-        if (subscriptionFrame !== undefined) window.cancelAnimationFrame(subscriptionFrame);
-        subscriptionFrame = undefined;
-      };
-    },
     close(): void {
-      if (sampleFrame !== undefined) window.cancelAnimationFrame(sampleFrame);
-      if (subscriptionFrame !== undefined) window.cancelAnimationFrame(subscriptionFrame);
+      if (closed) return;
+      closed = true;
+      if (pending) {
+        if (pending.frame !== undefined) window.cancelAnimationFrame(pending.frame);
+        const { reject } = pending;
+        pending = undefined;
+        reject(new Error("The microphone check was interrupted."));
+      }
       source.disconnect();
       analyser.disconnect();
     },

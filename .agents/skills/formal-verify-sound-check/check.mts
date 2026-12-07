@@ -50,6 +50,7 @@ const expectedGuarded: [Screen, FlowEvent, (s: FlowState) => FlowState][] = [
   ["guiding", "quiet", (s) => ({ ...s, phase: "quiet" })],
   ["guiding", "speak", (s) => ({ ...s, phase: "speak" })],
   ["guiding", "complete", (s) => ({ ...s, screen: "verdict" })],
+  ["guiding", "failed", () => ({ screen: "devices", phase: "quiet" })],
   ["verdict", "reset", (s) => ({ ...s, screen: "devices" })],
   ["blocked", "reset", (s) => ({ ...s, screen: "idle" })],
 ];
@@ -114,8 +115,8 @@ check(
 );
 
 // I2 no-op discipline: unguarded pairs return the input object itself.
-// Identity, not just value equality: a fresh {...state} defeats React's
-// Object.is bailout in App.tsx and re-renders on every ignored event.
+// Identity, not just value equality: a fresh {...state} defeats the check
+// controller's Object.is bailout and re-renders on every ignored event.
 const noisy: string[] = [];
 for (const s of states)
   for (const e of events) {

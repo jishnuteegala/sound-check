@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { discardPlayback, initialFlow, permissionEvent, transition } from "./flow";
+import { describe, expect, it } from "vitest";
+import { initialFlow, permissionEvent, transition } from "./flow";
 
 describe("microphone check flow", () => {
   it("requires permission before device choice and a complete two-phase run before verdict", () => {
@@ -45,13 +45,10 @@ describe("microphone check flow", () => {
     expect(blocked.screen).toBe("blocked");
     expect(transition(blocked, "reset").screen).toBe("idle");
   });
-});
 
-describe("playback discard", () => {
-  it("revokes the in-memory object URL and clears its reference", () => {
-    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
-    expect(discardPlayback("blob:memory-only")).toBeUndefined();
-    expect(revoke).toHaveBeenCalledWith("blob:memory-only");
-    revoke.mockRestore();
+  it("returns to the device picker in the quiet phase when capture fails mid-check", () => {
+    const devices = transition(transition(initialFlow, "request"), "granted");
+    const speaking = transition(transition(devices, "start"), "speak");
+    expect(transition(speaking, "failed")).toEqual({ screen: "devices", phase: "quiet" });
   });
 });

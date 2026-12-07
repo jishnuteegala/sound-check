@@ -1,31 +1,11 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createAudioEngine, type AudioDevice, type LiveLevel } from "./audio/engine";
-import { createFakeEngine } from "./audio/fake-engine";
-import { Footer, Level } from "./components";
-import {
-  checkBrowserProcessing,
-  checkClipping,
-  checkDeadInput,
-  checkLowLevel,
-  checkNoisyQuiet,
-} from "./core/checks";
-import type { Verdict } from "./core/model";
-import { deriveVerdict } from "./core/verdict";
+import { useEffect, useSyncExternalStore } from "react";
+import type { AudioDevice, AudioEngine } from "./audio/engine";
+import { useCheckController } from "./check-controller";
+import { Footer, Level, Pending, Playback } from "./components";
+import { phaseLevel } from "./core/measure";
+import type { LevelView, Verdict } from "./core/model";
 import { DesignSystem } from "./design-system";
-import {
-  discardPlayback,
-  initialFlow,
-  permissionEvent,
-  transition,
-  type FlowEvent,
-  type FlowState,
-} from "./flow";
 import "./styles.css";
-
-const fakeScenario = import.meta.env.DEV
-  ? new URLSearchParams(window.location.search).get("fake")
-  : null;
-const engine = fakeScenario !== null ? createFakeEngine(fakeScenario) : createAudioEngine();
 
 function subscribeHash(onChange: () => void): () => void {
   window.addEventListener("hashchange", onChange);
@@ -36,103 +16,9 @@ function readHash(): string {
   return window.location.hash;
 }
 
-export function App() {
-  const [flow, setFlow] = useState<FlowState>(initialFlow);
-  const [devices, setDevices] = useState<AudioDevice[]>([]);
-  const [selectedDevice, setSelectedDevice] = useState("");
-  const [level, setLevel] = useState<LiveLevel>({ rms: 0, clipping: false });
-  const [verdict, setVerdict] = useState<Verdict>();
-  const [error, setError] = useState("");
-  const [playbackUrl, setPlaybackUrl] = useState<string>();
-  const [recording, setRecording] = useState(false);
-  const playbackUrlRef = useRef<string | undefined>(undefined);
-
-  function setPlayback(url: string | undefined): void {
-    playbackUrlRef.current = discardPlayback(playbackUrlRef.current);
-    playbackUrlRef.current = url;
-    setPlaybackUrl(url);
-  }
-
-  useEffect(
-    () => () => {
-      setPlayback(undefined);
-      void engine.reset();
-    },
-    [],
-  );
-
-  function move(event: FlowEvent): void {
-    setFlow((state) => transition(state, event));
-  }
-
-  async function requestPermission(): Promise<void> {
-    setError("");
-    move("request");
-    try {
-      await engine.requestPermission();
-      const inputs = await engine.listInputs();
-      setDevices(inputs);
-      setSelectedDevice(inputs[0]?.deviceId ?? "");
-      move("granted");
-    } catch (caught) {
-      await engine.reset();
-      const message =
-        caught instanceof Error ? caught.message : "Microphone permission was not granted.";
-      const event = permissionEvent(caught);
-      if (event !== "dismissed") {
-        setError(message);
-      }
-      move(event);
-    }
-  }
-
-  async function startCheck(): Promise<void> {
-    setError("");
-    setVerdict(undefined);
-    setPlayback(undefined);
-    move("start");
-    try {
-      await engine.requestPermission(selectedDevice || undefined);
-      const measured = await engine.capture({
-        onLiveLevel: setLevel,
-        onPhase: (phase) => move(phase),
-      });
-      const results = [
-        checkDeadInput(measured.speak),
-        checkLowLevel(measured.speak),
-        checkClipping(measured.speak),
-        checkNoisyQuiet(measured.quiet, measured.speak),
-        checkBrowserProcessing(measured.processing),
-      ];
-      setVerdict(deriveVerdict(results));
-      move("complete");
-    } catch (caught) {
-      await engine.reset();
-      setError(caught instanceof Error ? caught.message : "The microphone check could not finish.");
-      setFlow({ screen: "devices", phase: "quiet" });
-    }
-  }
-
-  async function recordPlayback(): Promise<void> {
-    setRecording(true);
-    setError("");
-    try {
-      setPlayback(URL.createObjectURL(await engine.recordPlayback()));
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Playback capture could not start.");
-    } finally {
-      setRecording(false);
-    }
-  }
-
-  async function reset(): Promise<void> {
-    setPlayback(undefined);
-    setVerdict(undefined);
-    setError("");
-    await engine.reset();
-    move("reset");
-  }
-
+export function App({ engine }: { engine: AudioEngine }) {
+  const [check, controller] = useCheckController(engine);
+  const { flow, error, recording } = check;
   const hash = useSyncExternalStore(subscribeHash, readHash);
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -179,28 +65,30 @@ export function App() {
           </div>
         </section>
         <section className="check-panel" aria-live="polite">
-          {flow.screen === "idle" && <Idle onStart={() => void requestPermission()} />}
+          {flow.screen === "idle" && <Idle onStart={() => void controller.requestPermission()} />}
           {flow.screen === "permission" && <Pending />}
-          {flow.screen === "blocked" && <Blocked error={error} onReturn={() => void reset()} />}
+          {flow.screen === "blocked" && (
+            <Blocked error={error} onReturn={() => void controller.reset()} />
+          )}
           {flow.screen === "devices" && (
             <DevicePick
-              devices={devices}
-              selected={selectedDevice}
-              onSelect={setSelectedDevice}
-              onStart={() => void startCheck()}
+              devices={check.devices}
+              selected={check.selectedDevice}
+              onSelect={controller.selectDevice}
+              onStart={() => void controller.startCheck()}
               error={error}
             />
           )}
-          {flow.screen === "guiding" && <Guidance phase={flow.phase} level={level} />}
-          {flow.screen === "verdict" && verdict && (
+          {flow.screen === "guiding" && <Guidance phase={flow.phase} level={check.level} />}
+          {flow.screen === "verdict" && check.verdict && (
             <VerdictCard
-              verdict={verdict}
-              playbackUrl={playbackUrl}
+              verdict={check.verdict}
+              playbackUrl={check.playbackUrl}
               recording={recording}
               error={error}
-              onRecord={() => void recordPlayback()}
-              onDiscard={() => setPlayback(undefined)}
-              onReset={() => void reset()}
+              onRecord={() => void controller.recordPlayback()}
+              onDiscard={controller.discardPlayback}
+              onReset={() => void controller.reset()}
             />
           )}
         </section>
@@ -220,16 +108,6 @@ function Idle({ onStart }: { onStart: () => void }) {
           Check my microphone
         </button>
       </div>
-    </>
-  );
-}
-
-function Pending() {
-  return (
-    <>
-      <p className="step">Step 1 of 3</p>
-      <h2>Allow microphone access</h2>
-      <p>Choose "Allow" in your browser prompt. We will show available inputs next.</p>
     </>
   );
 }
@@ -301,7 +179,7 @@ function DevicePick({
   );
 }
 
-function Guidance({ phase, level }: { phase: "quiet" | "speak"; level: LiveLevel }) {
+function Guidance({ phase, level }: { phase: "quiet" | "speak"; level: LevelView }) {
   const speaking = phase === "speak";
   return (
     <>
@@ -341,11 +219,6 @@ function VerdictCard({
   const browserProcessingActive = verdict.results.some(
     (result) => result.id === "browser-processing" && result.status === "info",
   );
-  const speakMeasured = verdict.results.find((result) => result.id === "low-level")?.measured;
-  const evidence: LiveLevel = {
-    rms: Number(speakMeasured?.speakRms ?? 0),
-    clipping: verdict.results.find((result) => result.id === "clipping")?.status === "check",
-  };
   return (
     <>
       <div className="verdict-head">
@@ -374,7 +247,7 @@ function VerdictCard({
       </div>
       <div className="evidence">
         <span className="evidence-label">Supporting evidence</span>
-        <Level level={evidence} showClipping />
+        <Level level={phaseLevel(verdict.measurements.speak)} showClipping />
       </div>
       {browserProcessingActive && (
         <p className="notice">
@@ -400,47 +273,5 @@ function VerdictCard({
         </button>
       </div>
     </>
-  );
-}
-
-function Playback({
-  url,
-  recording,
-  error,
-  onRecord,
-  onDiscard,
-}: {
-  url?: string;
-  recording: boolean;
-  error: string;
-  onRecord: () => void;
-  onDiscard: () => void;
-}) {
-  if (url)
-    return (
-      <div className="playback">
-        <audio controls src={url}>
-          Your browser cannot play this audio.
-        </audio>
-        <button className="button secondary" type="button" onClick={onDiscard}>
-          Discard recording
-        </button>
-      </div>
-    );
-  return (
-    <div className="playback">
-      <p>
-        Optional: record up to 10 seconds to hear what the microphone captured. The recording stays
-        in memory only.
-      </p>
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      <button className="button secondary" type="button" onClick={onRecord} disabled={recording}>
-        {recording ? "Recording..." : "Record up to 10 seconds"}
-      </button>
-    </div>
   );
 }

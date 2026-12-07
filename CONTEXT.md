@@ -20,6 +20,11 @@ Measures the room's noise floor while the visitor stays silent; the result is co
 The second, three-second phase of a check.
 Measures RMS level, peak, and clip count while the visitor talks at call volume.
 
+### Measurement
+
+The single shape for how loud a signal was: RMS, peak, and clip count, over one analyser frame or a whole phase.
+The live meter shows the newest frame's level, and its clipping badge applies the verdict's clipping rule to the phase so far, so the two never disagree.
+
 ### Verdict
 
 The plain-language result of a check: **PASS** when every measurement sits inside the conservative operating range, **CHECK** when one or more measurements need attention.
@@ -34,6 +39,8 @@ Dead input trips at RMS 0.003 or below, low speech at RMS 0.02 or below while ab
 
 The explicit screen state machine in `src/flow.ts`: `idle`, `permission`, `devices`, `guiding`, `verdict`, `blocked`.
 `dismissed` (the visitor closed the browser prompt, surfaced as `AbortError` or a dismissed `NotAllowedError`) returns to idle; `denied` and any other failure land on `blocked`, which explains what happened.
+A capture that fails mid-check returns to `devices` with a fresh quiet phase and an error.
+The check controller in `src/check-controller.ts` drives the machine from engine results and never sets a screen directly.
 
 ### Playback
 

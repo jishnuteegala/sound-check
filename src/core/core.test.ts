@@ -6,10 +6,10 @@ import {
   checkLowLevel,
   checkNoisyQuiet,
 } from "./checks";
-import { measureSamples } from "./measure";
-import type { CheckResult, PhaseMeasurement } from "./model";
+import { createAccumulator, liveLevel, measureSamples, phaseLevel } from "./measure";
+import type { CheckResult, Measurement } from "./model";
 import { thresholds } from "./thresholds";
-import { deriveVerdict } from "./verdict";
+import { deriveVerdict, verdictStatus } from "./verdict";
 
 const silence = new Float32Array(32);
 const lowSpeech = new Float32Array(32).fill(0.01);
@@ -99,9 +99,37 @@ describe("measureSamples", () => {
     expect(measureSamples(Float32Array.of(-0.98)).clipCount).toBe(1);
     expect(measureSamples(Float32Array.of(0.99)).clipCount).toBe(1);
   });
+
+  it("accumulates frames into the same measurement as the concatenated samples", () => {
+    const frames = [Float32Array.of(0.1, -0.99), Float32Array.of(0.5, 0.2, 1)];
+    const accumulator = createAccumulator();
+    frames.forEach((frame) => accumulator.add(frame));
+    const whole = measureSamples(Float32Array.of(...frames[0], ...frames[1]));
+    const accumulated = accumulator.measurement();
+    expect(accumulated.rms).toBeCloseTo(whole.rms, 12);
+    expect(accumulated).toEqual({ ...whole, rms: accumulated.rms });
+    expect(createAccumulator().measurement()).toEqual({ rms: 0, peak: 0, clipCount: 0 });
+  });
 });
 
-describe("deriveVerdict", () => {
+describe("level views", () => {
+  it("judges live clipping on the phase so far with the verdict rule", () => {
+    const frame = phase(0.3, 1);
+    const belowThreshold = phase(0.2, thresholds.clippingSamples - 1);
+    const atThreshold = phase(0.2, thresholds.clippingSamples);
+    expect(liveLevel({ frame, phase: belowThreshold })).toEqual({ rms: 0.3, clipping: false });
+    expect(checkClipping(belowThreshold).status).toBe("pass");
+    expect(liveLevel({ frame, phase: atThreshold })).toEqual({ rms: 0.3, clipping: true });
+    expect(checkClipping(atThreshold).status).toBe("check");
+  });
+
+  it("derives verdict evidence from the speaking phase", () => {
+    expect(phaseLevel(phase(0.09))).toEqual({ rms: 0.09, clipping: false });
+    expect(phaseLevel(phase(0.12, 12))).toEqual({ rms: 0.12, clipping: true });
+  });
+});
+
+describe("verdictStatus", () => {
   it.each([
     ["all pass", cleanResults(), "PASS"],
     ["dead input", replace(cleanResults(), "dead-input", "check"), "CHECK"],
@@ -112,17 +140,37 @@ describe("deriveVerdict", () => {
     ["browser processing note", replace(cleanResults(), "browser-processing", "info"), "PASS"],
     ["missing result ambiguity", cleanResults().slice(0, 4), "CHECK"],
   ])("returns %s as %s", (_name, results, status) => {
-    expect(deriveVerdict(results).status).toBe(status);
+    expect(verdictStatus(results)).toBe(status);
   });
 
   it("never returns PASS while a forcing check is present", () => {
     for (const id of ["dead-input", "low-level", "clipping"] as const) {
-      expect(deriveVerdict(replace(cleanResults(), id, "check")).status).toBe("CHECK");
+      expect(verdictStatus(replace(cleanResults(), id, "check"))).toBe("CHECK");
     }
   });
 });
 
-function phase(rms: number, clipCount = 0): PhaseMeasurement {
+describe("deriveVerdict", () => {
+  it("runs every check and keeps the typed measurements", () => {
+    const measurements = {
+      quiet: phase(0.004),
+      speak: phase(0.12, 12),
+      processing: { autoGainControl: false, noiseSuppression: false, echoCancellation: false },
+    };
+    const verdict = deriveVerdict(measurements);
+    expect(verdict.status).toBe("CHECK");
+    expect(verdict.measurements).toBe(measurements);
+    expect(verdict.results.map((result) => [result.id, result.status])).toEqual([
+      ["dead-input", "pass"],
+      ["low-level", "pass"],
+      ["clipping", "check"],
+      ["noisy-quiet", "pass"],
+      ["browser-processing", "pass"],
+    ]);
+  });
+});
+
+function phase(rms: number, clipCount = 0): Measurement {
   return { rms, peak: clipCount > 0 ? thresholds.clippingPeak : rms, clipCount };
 }
 
@@ -136,10 +184,10 @@ function replace(
 
 function noisyResult(unusable: boolean): CheckResult[] {
   const results = cleanResults();
-  const noisyQuietResult = results.find((result) => result.id === "noisy-quiet");
-  if (!noisyQuietResult) return results;
-
-  noisyQuietResult.status = unusable ? "check" : "info";
-  noisyQuietResult.measured = { ...noisyQuietResult.measured, unusable };
+  for (const result of results) {
+    if (result.id !== "noisy-quiet") continue;
+    result.status = unusable ? "check" : "info";
+    result.measured.unusable = unusable;
+  }
   return results;
 }

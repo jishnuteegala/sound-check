@@ -33,7 +33,7 @@ pnpm exec tsc --ignoreConfig --noEmit --strict --module nodenext --moduleResolut
 
 **Sync commit:** `4cff80d` (committed 2026-11-14; verified in sync on 2026-11-21). Move this forward only after re-running the check and confirming the invariants describe the code at the new commit.
 
-Not covered, on purpose: `discardPlayback` (side-effecting, unit-tested), `App.tsx`'s direct `setFlow` calls (a side channel that bypasses `transition` - e.g. the capture-failure path near App.tsx:110 - flag it in review if a change adds more), and all rendering.
+Not covered, on purpose: `src/check-controller.ts` (the async orchestration and playback URL lifecycle around the machine; it changes screens only through `transition`, and its Vitest suite covers it - flag any change that assigns `flow` directly instead of calling `move`), and all rendering.
 
 ## Reading a failure
 
