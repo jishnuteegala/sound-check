@@ -1,12 +1,11 @@
-import type { AppliedProcessing, CaptureMeasurements, PhaseMeasurement } from "../core/model";
-import type { AudioDevice, AudioEngine, CaptureCallbacks, LiveLevel } from "./engine";
+import type { AppliedProcessing, CaptureMeasurements, Measurement } from "../core/model";
+import type { AudioDevice, AudioEngine, CaptureCallbacks } from "./engine";
 
 interface FakeScenario {
   devices: AudioDevice[];
-  quiet: PhaseMeasurement;
-  speak: PhaseMeasurement;
+  quiet: Measurement;
+  speak: Measurement;
   processing: AppliedProcessing;
-  liveClipping: boolean;
   deny?: boolean;
 }
 
@@ -23,7 +22,6 @@ const scenarios: Record<string, FakeScenario> = {
       noiseSuppression: false,
       echoCancellation: false,
     },
-    liveClipping: false,
   },
   check: {
     devices: [
@@ -37,7 +35,6 @@ const scenarios: Record<string, FakeScenario> = {
       noiseSuppression: true,
       echoCancellation: false,
     },
-    liveClipping: true,
   },
 };
 
@@ -55,15 +52,15 @@ function parseScenario(raw: string | null): FakeScenario {
 
 export function createFakeEngine(raw: string | null): AudioEngine {
   const scenario = parseScenario(raw);
-  const pending = new Set<ReturnType<typeof setTimeout>>();
+  const pending = new Map<ReturnType<typeof setTimeout>, (error: Error) => void>();
 
   function delay(ms: number): Promise<void> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(timer);
         resolve();
       }, ms);
-      pending.add(timer);
+      pending.set(timer, reject);
     });
   }
 
@@ -83,11 +80,7 @@ export function createFakeEngine(raw: string | null): AudioEngine {
       const runPhase = (phase: "quiet" | "speak"): Promise<void> => {
         callbacks?.onPhase?.(phase);
         const measurement = scenario[phase];
-        const level: LiveLevel = {
-          rms: measurement.rms,
-          clipping: phase === "speak" && scenario.liveClipping,
-        };
-        callbacks?.onLiveLevel?.(level);
+        callbacks?.onLive?.({ frame: measurement, phase: measurement });
         return delay(WINDOW_MS);
       };
       await runPhase("quiet").then(() => runPhase("speak"));
@@ -97,7 +90,10 @@ export function createFakeEngine(raw: string | null): AudioEngine {
       return Promise.resolve(new Blob([new Uint8Array(0)], { type: "audio/webm" }));
     },
     reset(): Promise<void> {
-      pending.forEach((timer) => clearTimeout(timer));
+      pending.forEach((reject, timer) => {
+        clearTimeout(timer);
+        reject(new Error("The microphone check was interrupted."));
+      });
       pending.clear();
       return Promise.resolve();
     },

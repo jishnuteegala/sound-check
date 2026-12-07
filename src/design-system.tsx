@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Footer, Level } from "./components";
+import { Footer, Level, Pending, Playback } from "./components";
 import {
   colorTokens,
   controlTokens,
@@ -15,6 +15,8 @@ import {
   trackingTokens,
   weightTokens,
 } from "./tokens";
+
+function noop(): void {}
 
 function useTokenValues(): (token: string) => string {
   const [root, setRoot] = useState<CSSStyleDeclaration>();
@@ -322,9 +324,7 @@ export function DesignSystem() {
           <h2>Blocked &amp; pending states</h2>
           <div className="ds-states">
             <div className="check-panel">
-              <p className="step">Step 1 of 3</p>
-              <h2>Allow microphone access</h2>
-              <p>Choose "Allow" in your browser prompt. We will show available inputs next.</p>
+              <Pending />
             </div>
             <div className="check-panel">
               <h2>We could not access your microphone.</h2>
@@ -337,15 +337,7 @@ export function DesignSystem() {
         </section>
         <section className="ds-section">
           <h2>Playback controls</h2>
-          <div className="playback">
-            <p>
-              Optional: record up to 10 seconds to hear what the microphone captured. The recording
-              stays in memory only.
-            </p>
-            <button className="button secondary" type="button">
-              Record up to 10 seconds
-            </button>
-          </div>
+          <Playback recording={false} error="" onRecord={noop} onDiscard={noop} />
         </section>
         <section className="ds-section">
           <h2>Level meter</h2>

@@ -1,7 +1,8 @@
-import type { AppliedProcessing, CheckResult, PhaseMeasurement } from "./model";
+import { isClipping } from "./measure";
+import type { AppliedProcessing, CheckResultOf, Measurement } from "./model";
 import { thresholds } from "./thresholds";
 
-export function checkDeadInput(speak: PhaseMeasurement): CheckResult {
+export function checkDeadInput(speak: Measurement): CheckResultOf<"dead-input"> {
   const failed = speak.rms <= thresholds.deadRms;
   return {
     id: "dead-input",
@@ -14,7 +15,7 @@ export function checkDeadInput(speak: PhaseMeasurement): CheckResult {
   };
 }
 
-export function checkLowLevel(speak: PhaseMeasurement): CheckResult {
+export function checkLowLevel(speak: Measurement): CheckResultOf<"low-level"> {
   const failed = speak.rms > thresholds.deadRms && speak.rms <= thresholds.lowSpeechRms;
   return {
     id: "low-level",
@@ -29,9 +30,8 @@ export function checkLowLevel(speak: PhaseMeasurement): CheckResult {
   };
 }
 
-export function checkClipping(speak: PhaseMeasurement): CheckResult {
-  // Peak thresholding happens while raw samples are measured; this check interprets the count.
-  const failed = speak.clipCount >= thresholds.clippingSamples;
+export function checkClipping(speak: Measurement): CheckResultOf<"clipping"> {
+  const failed = isClipping(speak);
   return {
     id: "clipping",
     label: "Clipping",
@@ -43,7 +43,10 @@ export function checkClipping(speak: PhaseMeasurement): CheckResult {
   };
 }
 
-export function checkNoisyQuiet(quiet: PhaseMeasurement, speak: PhaseMeasurement): CheckResult {
+export function checkNoisyQuiet(
+  quiet: Measurement,
+  speak: Measurement,
+): CheckResultOf<"noisy-quiet"> {
   // A dead speaking phase cannot support a noise comparison; the dead-input check reports it.
   const ratio = speak.rms <= thresholds.deadRms ? 0 : quiet.rms / speak.rms;
   const noisy = ratio >= thresholds.noisyQuietRatio;
@@ -66,7 +69,9 @@ export function checkNoisyQuiet(quiet: PhaseMeasurement, speak: PhaseMeasurement
   };
 }
 
-export function checkBrowserProcessing(processing: AppliedProcessing): CheckResult {
+export function checkBrowserProcessing(
+  processing: AppliedProcessing,
+): CheckResultOf<"browser-processing"> {
   const active = Object.values(processing).some(Boolean);
   return {
     id: "browser-processing",

@@ -40,13 +40,12 @@ export function transition(state: FlowState, event: FlowEvent): FlowState {
   if (event === "quiet" && state.screen === "guiding") return { ...state, phase: "quiet" };
   if (event === "speak" && state.screen === "guiding") return { ...state, phase: "speak" };
   if (event === "complete" && state.screen === "guiding") return { ...state, screen: "verdict" };
+  // A failed capture returns to the device picker so the visitor can retry with a fresh quiet phase.
+  if (event === "failed" && state.screen === "guiding") {
+    return { screen: "devices", phase: "quiet" };
+  }
   if (event === "reset" && (state.screen === "verdict" || state.screen === "blocked")) {
     return { ...state, screen: state.screen === "blocked" ? "idle" : "devices" };
   }
   return state;
-}
-
-export function discardPlayback(url: string | undefined): undefined {
-  if (url) URL.revokeObjectURL(url);
-  return undefined;
 }
