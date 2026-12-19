@@ -1,12 +1,13 @@
 # Permission outcomes
 
-The check handles every way microphone access can fail: denial and missing devices land on an explanatory blocked screen, while a dismissed prompt quietly returns to idle.
+The check handles every way the initial microphone-permission request can fail: denial and missing devices land on an explanatory blocked screen, while a dismissed prompt quietly returns to idle.
+A later failure (after the visitor picks a device and starts the check - permission re-request or capture) returns to the device picker with an inline error instead - it is not a blocked-screen case.
 
 ## Sub-features
 
 - `perm-denied` maps a denied prompt to the blocked screen.
 - `perm-dismissed` maps a dismissed prompt (AbortError or Chromium's dismissed `NotAllowedError`) back to idle.
-- `perm-missing` maps missing-device failures (`NotFoundError`, other errors) to the blocked screen.
+- `perm-missing` maps missing-device failures during the initial request (`NotFoundError`, other errors) to the blocked screen.
 - `perm-retry` lets a blocked visitor try again back to idle.
 
 ## How to get to it (user POV)
