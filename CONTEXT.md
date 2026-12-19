@@ -39,12 +39,12 @@ Dead input trips at RMS 0.003 or below, low speech at RMS 0.02 or below while ab
 
 The explicit screen state machine in `src/flow.ts`: `idle`, `permission`, `devices`, `guiding`, `verdict`, `blocked`.
 `dismissed` (the visitor closed the browser prompt, surfaced as `AbortError` or a dismissed `NotAllowedError`) returns to idle; `denied` and any other failure land on `blocked`, which explains what happened.
-A capture that fails mid-check returns to `devices` with a fresh quiet phase and an error.
+A permission re-request or capture that fails mid-check returns to `devices` with a fresh quiet phase and an error.
 The check controller in `src/check-controller.ts` drives the machine from engine results and never sets a screen directly.
 
 ### Playback
 
-An optional, user-initiated recording of up to ten seconds, kept as an in-memory object URL and revoked on discard, reset, or unmount.
+An optional, user-initiated recording of up to ten seconds, kept as an in-memory object URL and revoked on discard, reset, starting a new check, or app teardown.
 Nothing is uploaded, persisted, or retained.
 
 ### Fake engine

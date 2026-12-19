@@ -1,6 +1,6 @@
 # Microphone check
 
-The core feature: a visitor runs a quiet phase then a speaking phase and receives a plain PASS or CHECK verdict with findings, supporting evidence, and a next action.
+The core feature: a visitor runs a quiet phase then a speaking phase and receives a plain PASS or CHECK verdict with findings and supporting evidence; failing findings carry a `Next:` action.
 
 ## Sub-features
 
@@ -8,8 +8,8 @@ The core feature: a visitor runs a quiet phase then a speaking phase and receive
 - `check-permission` requests microphone access only after an explicit click.
 - `check-devices` lists available inputs on desktop-style flows.
 - `check-guidance` steps the visitor through "Stay quiet" then "Speak normally" with a live input meter.
-- `check-verdict-pass` renders PASS with an all-clear finding and phase-aggregate evidence.
-- `check-verdict-check` renders CHECK with failing findings, next actions, and informational findings.
+- `check-verdict-pass` renders PASS with an all-clear finding and phase-aggregate evidence when every check passes (the `?fake=pass` fixture); an info-level finding suppresses the all-clear card without forcing CHECK.
+- `check-verdict-check` renders CHECK with failing findings and `Next:` actions; informational findings render when measured (the `?fake=check` fixture guarantees them, they are not inherent to CHECK).
 - `check-rerun` returns to the device picker via "Check again".
 
 ## How to get to it (user POV)

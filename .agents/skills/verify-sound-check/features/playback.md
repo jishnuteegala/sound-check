@@ -1,6 +1,7 @@
 # Playback
 
-After a verdict, a visitor can optionally record up to ten seconds and listen locally; the recording lives only as an in-memory object URL and is revoked on discard, reset, or unmount.
+After a verdict, a visitor can optionally record up to ten seconds and listen locally; the recording lives only as an in-memory object URL and is revoked on discard, reset, starting a new check, or app teardown.
+Navigating to `/#/design-system` and back does not unmount the app - the blob URL survives route changes.
 
 ## Sub-features
 
