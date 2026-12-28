@@ -135,8 +135,60 @@ async function page(width, height = 900) {
   return { p, errors, external, ctx };
 }
 
+// Every page evaluation inside the animation wait is raced against the
+// remaining deadline: an evaluate that cannot settle because the renderer
+// main thread is blocked must not hang the drive past the hard total. The
+// orphaned evaluate gets a no-op rejection handler so a late rejection after
+// the race settles cannot crash the drive as an unhandled rejection.
+async function evaluateBounded(p, fn, deadline, what) {
+  const result = p.evaluate(fn);
+  result.catch(() => {});
+  return Promise.race([
+    result,
+    p.waitForTimeout(Math.max(0, deadline - Date.now())).then(() => {
+      throw new Error(`${what} did not complete within the 1500ms animation deadline`);
+    }),
+  ]);
+}
+
+async function animationsQuiet(p) {
+  // Synchronize with the rendering pipeline before opening the quiet window:
+  // two animation frames guarantee at least one complete frame cycle (hit
+  // test, hover recomputation, style recalc) has run since the mutation, so
+  // any transition it triggered causally exists before the first poll sample.
+  // The deadline is a hard total over sync plus quiet window: frame production
+  // can stop while the renderer stays responsive, so an unraced evaluation
+  // would hang the drive without ever writing its evidence trail.
+  const deadline = Date.now() + 1500;
+  await evaluateBounded(
+    p,
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      }),
+    deadline,
+    "frame synchronization",
+  );
+  return quietPoll(p, deadline, undefined);
+}
+
+async function quietPoll(p, deadline, quietSince) {
+  const active = await evaluateBounded(
+    p,
+    () => document.getAnimations().some((animation) => animation.playState !== "finished"),
+    deadline,
+    "animation state query",
+  );
+  const now = Date.now();
+  const quietAt = active ? undefined : (quietSince ?? now);
+  if (now >= deadline) throw new Error("animations did not stay quiet for 100ms within 1500ms");
+  if (!active && now - quietAt >= 100) return;
+  await p.waitForTimeout(25);
+  return quietPoll(p, deadline, quietAt);
+}
+
 async function snap(p, name, errors, external) {
-  await p.waitForTimeout(150);
+  await animationsQuiet(p);
   const overflow = await p.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
