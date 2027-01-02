@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Footer, Level, Pending, Playback } from "./components";
 import {
   colorTokens,
@@ -19,10 +19,9 @@ import {
 function noop(): void {}
 
 function useTokenValues(): (token: string) => string {
-  const [root, setRoot] = useState<CSSStyleDeclaration>();
-  useEffect(() => {
-    setRoot(getComputedStyle(document.documentElement));
-  }, []);
+  const [root] = useState<CSSStyleDeclaration | undefined>(() =>
+    typeof document !== "undefined" ? getComputedStyle(document.documentElement) : undefined,
+  );
   return (token) => root?.getPropertyValue(token).trim() ?? "";
 }
 

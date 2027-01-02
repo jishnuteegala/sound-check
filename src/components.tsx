@@ -29,10 +29,12 @@ export function Level({ level, showClipping }: { level: LevelView; showClipping:
   );
 }
 
+const COPYRIGHT_YEAR = new Date().getFullYear();
+
 export function Footer() {
   return (
     <footer>
-      <span>© {new Date().getFullYear()} Jishnu Teegala</span>
+      <span>© {COPYRIGHT_YEAR} Jishnu Teegala</span>
       <a href="https://jishnuteegala.com/privacy">Privacy</a>
       <a href="https://github.com/jishnuteegala/sound-check">Source</a>
     </footer>

@@ -283,13 +283,13 @@ describe("capture", () => {
   });
 });
 
-describe("playback", () => {
-  async function atVerdict(engine = stubEngine()) {
-    const controller = await atDevices(engine);
-    await controller.startCheck();
-    return controller;
-  }
+async function atVerdict(engine = stubEngine()) {
+  const controller = await atDevices(engine);
+  await controller.startCheck();
+  return controller;
+}
 
+describe("playback", () => {
   it("records into an in-memory URL and flags recording while in flight", async () => {
     const gate = deferred<Blob>();
     const controller = await atVerdict(stubEngine({ recordPlayback: () => gate.promise }));
