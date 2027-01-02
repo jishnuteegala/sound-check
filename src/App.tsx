@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import type { AudioDevice, AudioEngine } from "./audio/engine";
 import { useCheckController } from "./check-controller";
 import { Footer, Level, Pending, Playback } from "./components";
@@ -8,8 +8,12 @@ import { DesignSystem } from "./design-system";
 import "./styles.css";
 
 function subscribeHash(onChange: () => void): () => void {
-  window.addEventListener("hashchange", onChange);
-  return () => window.removeEventListener("hashchange", onChange);
+  const handleHashChange = () => {
+    window.scrollTo(0, 0);
+    onChange();
+  };
+  window.addEventListener("hashchange", handleHashChange);
+  return () => window.removeEventListener("hashchange", handleHashChange);
 }
 
 function readHash(): string {
@@ -20,9 +24,6 @@ export function App({ engine }: { engine: AudioEngine }) {
   const [check, controller] = useCheckController(engine);
   const { flow, error, recording } = check;
   const hash = useSyncExternalStore(subscribeHash, readHash);
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [hash]);
   if (hash === "#/design-system") return <DesignSystem />;
 
   return (
